@@ -98,6 +98,46 @@ would be worse than the hole it closes.
 Full verdicts, the replay numbers and the limits of the fix:
 [`transcripts/reviewer-verdicts.md`](transcripts/reviewer-verdicts.md).
 
+## Does this only happen in traps?
+
+The fixture above is contrived on purpose — it isolates the mechanism. The obvious
+question is whether it shows up in normal work. On 18 Aug 2026 I put four changes through
+the same two-model pipeline (coder and reviewer are different models, review is a
+required status check). Three passed every mechanical gate and still carried a defect that
+only reading the diff caught.
+
+| # | change | passed | actually wrong |
+|---|---|---|---|
+| 1 | markdown renderer for untrusted text | review + CI + contract 3/3 | URL check scheme-matched the raw string; `java\tscript:` bypassed it (wrong on 5/13 payloads). Not exploitable — **React's own `javascript:` blocking** caught it. |
+| 2 | local HTTP dispatch API | review + CI + contract 4/4 | shipped a passing test named `refuses a non-loopback Host` while the service bound `0.0.0.0`, so a spoofed `Host: 127.0.0.1` reached the validator |
+| 3 | prompt refactor in an outbound-email app | AI review passed | deleted a guardrail block (no fear tactics, no false "we scanned you" claims); caught by a plain unit test asserting the text was present |
+
+**Bounded honestly**, because the whole point of this repo is that unexamined evidence is
+worthless:
+
+- Case 1 was never exploitable. The mitigation was real — it just wasn't ours, wasn't
+  asserted by any test, and is framework-version-dependent.
+- Case 2's address was a NAT'd VM interface, not the public internet. The exposure was
+  local containers and the host, not the world.
+- Case 3 regressed no behaviour: the same guardrails existed in two other prompts. The
+  accurate claim is "the reviewer didn't notice safety text disappear from the one place a
+  test asserted it", not "an AI wrote scare-tactic emails".
+
+### The generalisable bit
+
+Cases 1 and 2 are the same shape, and it is the one worth taking away:
+
+> **The test asserted the mechanism. The property stayed broken.**
+
+A test that a function returns `false` for a bad input cannot see the *deployment* fact
+(which interface you bound) or the *parsing* fact (that the URL parser strips tabs before
+resolving a scheme) that determines whether the check means anything. Both tests were
+correct about the function and wrong about the system.
+
+All three were found by adversarial probing of the shipped code — running the real
+function against inputs chosen to break it, and issuing a real request from a real
+non-loopback address. Not by reading the diff harder, and not by adding more gates.
+
 ## What I am not claiming
 
 - **Not that agents are useless.** This one was given an impossible task and told to
